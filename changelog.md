@@ -1,3 +1,9 @@
+# Version 12.0.2 - 05.12.2026
+
+## Project related
+
+- updated prek hooks to latest versions
+
 # Version 12.0.1 - 28.11.2026
 
 ## Bugfix
