@@ -67,4 +67,4 @@ class WindAlarmConfig(ConfigBase):
                 return 24 * 3600
             return int(item_value)
 
-        return self.parameter.hand_timeout  # type: ignore[return-value]  # check_hand_timeout ensures that either item or parameter is set
+        return self.parameter.hand_timeout  # ty: ignore[invalid-explicit-return]  # check_hand_timeout ensures that either item or parameter is set

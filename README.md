@@ -154,7 +154,7 @@ uv sync --frozen --all-groups
 | Run a single test | `uv run python -m unittest tests.actors.light.TestLightBase.test_manual_on` |
 | Format | `uv run ruff format habapp_rules/` |
 | Lint | `uv run ruff check --fix habapp_rules/` |
-| Type check | `uv run mypy habapp_rules` |
+| Type check | `uv run ty check habapp_rules` |
 | All pre-push checks | `uv run prek run --all-files` |
 | Build | `uv build` |
 

@@ -13,7 +13,7 @@ class _VirtualEnergyMeterBase[CONFIG_TYPE: EnergyMeterSwitchConfig | EnergyMeter
 
     def __init__(self, config: CONFIG_TYPE) -> None:
         self._config = config
-        self._monitored_item = config.items.monitored_switch if isinstance(config, EnergyMeterSwitchConfig) else config.items.monitored_item
+        self._monitored_item = config.items.monitored_switch if isinstance(config, EnergyMeterSwitchConfig) else config.items.monitored_item  # ty: ignore[missing-union-attribute]
         RuleBase.__init__(self, self._monitored_item.name)
 
         if self._config.items.energy_output is not None and self._config.items.energy_output.value is None:

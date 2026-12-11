@@ -117,11 +117,11 @@ class ItemBase(BaseModel):
 
         extra = cls.model_fields[field_name].json_schema_extra
         extra_args = extra or {}
-        create_if_not_exists = extra_args.get("create_if_not_exists", False)  # type: ignore[union-attr]  # ensured by check_all_fields_oh_items
+        create_if_not_exists = extra_args.get("create_if_not_exists", False)  # ty: ignore[missing-union-attribute]  # ensured by check_all_fields_oh_items
 
         if create_if_not_exists and isinstance(var, str):
             item_class = cls._get_type_of_field(field_name)
-            return create_additional_item(var, item_class)  # type: ignore[arg-type]  # ensured by check_all_fields_oh_items
+            return create_additional_item(var, item_class)  # ty: ignore[invalid-argument-type]  # ensured by check_all_fields_oh_items
 
         if isinstance(var, list):
             return [cls._get_oh_item(itm) for itm in var]
@@ -175,7 +175,7 @@ class ItemBase(BaseModel):
 
         if isinstance(field_type, types.UnionType):
             field_type = [arg for arg in typing.get_args(field_type) if arg is not types.NoneType]
-        return field_type  # type: ignore[return-value]
+        return field_type  # ty: ignore[invalid-explicit-return]
 
 
 class ParameterBase(BaseModel):

@@ -36,7 +36,7 @@ class KnxMqttItems(ItemBase):
         Returns:
             name of configured KNX item
         """
-        return self.knx_switch_ctr.name if self.knx_switch_ctr is not None else self.knx_dimmer_ctr.name  # type: ignore[union-attr]  # pydantic validator ensures that eather switch or dimmer is set
+        return self.knx_switch_ctr.name if self.knx_switch_ctr is not None else self.knx_dimmer_ctr.name  # ty: ignore[missing-union-attribute]  # pydantic validator ensures that eather switch or dimmer is set
 
 
 class KnxMqttParameter(ParameterBase):

@@ -30,7 +30,7 @@ class _SetNightDayBase(abc.ABC, RuleBase):
 
         self._item_elevation.listen_event(self._set_night, ItemStateChangedEventFilter())
 
-        self.run.soon(self._set_night, None)
+        self.run.soon(self._set_night)
         self._log_init_done()
 
     def _set_night(self, _: ItemStateChangedEvent | None = None) -> None:

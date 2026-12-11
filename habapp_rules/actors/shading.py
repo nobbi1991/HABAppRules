@@ -504,7 +504,7 @@ class Raffstore(_ShadingBase):
         target_position = super()._get_target_position()
 
         if self.state == "Auto_SunProtection" and target_position is not None:
-            target_position.slat = self._config.items.sun_protection_slat.value  # type: ignore[union-attr]  # it is checked during init, that item is configured
+            target_position.slat = self._config.items.sun_protection_slat.value  # ty: ignore[missing-union-attribute]  # it is checked during init, that item is configured
 
         return target_position
 
@@ -528,7 +528,7 @@ class Raffstore(_ShadingBase):
 
     def _set_position_before(self) -> None:
         """Set / save position before manual state is entered. This is used to restore the previous position."""
-        self._position_before = ShadingPosition(self._config.items.shading_position.value, self._config.items.slat.value)  # type: ignore[union-attr]  # it is checked during init, that item is configured
+        self._position_before = ShadingPosition(self._config.items.shading_position.value, self._config.items.slat.value)  # ty: ignore[missing-union-attribute]  # it is checked during init, that item is configured
 
     def _cb_slat_target(self, event: ItemStateChangedEvent) -> None:
         """Callback which is triggered if the target slat value changed.
@@ -616,7 +616,7 @@ class ResetAllManualHand(RuleBase):
         if self._config.parameter.shading_objects:
             return self._config.parameter.shading_objects
 
-        all_rules = self.get_rule(None)  # type: ignore[arg-type]  # check HABApp code: None is supported and will return all rules
+        all_rules = self.get_rule(None)  # ty: ignore[invalid-argument-type]  # check HABApp code: None is supported and will return all rules
         if not isinstance(all_rules, list):
             all_rules = [all_rules]
         return [rule for rule in all_rules if isinstance(rule, _ShadingBase)]

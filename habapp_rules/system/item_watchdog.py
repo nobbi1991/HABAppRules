@@ -34,7 +34,7 @@ class ItemWatchdog(RuleBase):
         RuleBase.__init__(self, config.items.observed.name)
         self._config = config
 
-        self._countdown = self.run.countdown(self._config.parameter.timeout, send_if_different, item=self._config.items.warning, value="ON")
+        self._countdown = self.run.countdown(self._config.parameter.timeout, send_if_different, item=self._config.items.warning, value="ON")  # ty: ignore[invalid-argument-type]
         self._countdown.reset()
         self._config.items.observed.listen_event(self._cb_observed_state_updated, ItemStateUpdatedEventFilter())
         self._log_init_done()

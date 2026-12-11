@@ -31,7 +31,7 @@ uv run python -m unittest tests.actors.light.TestLightBase.test_manual_on
 ```
 uv run ruff format habapp_rules/
 uv run ruff check --fix habapp_rules/
-uv run mypy habapp_rules
+uv run ty check habapp_rules
 ```
 
 **Pre-push hooks (runs format, lint, type check, and tests):**
@@ -104,5 +104,5 @@ Always add an entry to `CHANGELOG.md` for every change. Add a **new** version bl
 
 - **100% branch coverage** is enforced (`coverage html --fail-under=100`). Every new code path needs a test.
 - **Ruff** line length: 250 characters. Docstring style: Google.
-- **MyPy** strict typing with the Pydantic plugin enabled.
+- **ty** type checking of `habapp_rules/`; warnings fail the check. Suppress single findings with `# ty: ignore[<rule>]`.
 - Pre-push hooks enforce all of the above automatically via `prek`.
