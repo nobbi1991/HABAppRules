@@ -338,7 +338,7 @@ class Sonos(StateMachineRule):
         if self.state.startswith("Playing_") or self.state in {"Standby", "Starting"}:
             self._instance_logger.debug("fav ID changed. Setting content.")
             self._config.items.sonos_player.set_value("PAUSE")  # set state before sending command to avoid wrong transitions from "Starting" state to Playing_
-            self._config.items.favorite_id.set_value(event.value)  # type: ignore[union-attr] # _cb_favorite_id is only called if favorite_id-item is configured
+            self._config.items.favorite_id.set_value(event.value)  # ty: ignore[missing-union-attribute] # _cb_favorite_id is only called if favorite_id-item is configured
             self._config.items.sonos_player.oh_send_command("PAUSE")
             self._set_favorite_content(fav_content)
 

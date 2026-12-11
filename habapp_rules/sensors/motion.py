@@ -217,7 +217,7 @@ class Motion(StateMachineRule):
         Args:
             value: Value to check. None if last value should be used
         """
-        if self._hysteresis_switch.get_output(value):  # type: ignore[union-attr]  # pydantic model will ensure that hysteresis_switch is only created if all needed items are existing
+        if self._hysteresis_switch.get_output(value):  # ty: ignore[missing-union-attribute]  # pydantic model will ensure that hysteresis_switch is only created if all needed items are existing
             self.trigger("brightness_over_threshold")
         else:
             self.trigger("brightness_below_threshold")
@@ -228,7 +228,7 @@ class Motion(StateMachineRule):
         Args:
             event: trigger event
         """
-        self._hysteresis_switch.set_threshold_on(event.value)  # type: ignore[union-attr]
+        self._hysteresis_switch.set_threshold_on(event.value)  # ty: ignore[missing-union-attribute]
         self._check_brightness()
 
     def _cb_motion_raw(self, event: ItemStateChangedEvent) -> None:

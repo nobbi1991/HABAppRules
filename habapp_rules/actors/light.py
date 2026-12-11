@@ -199,18 +199,18 @@ class _LightBase(StateMachineRule, abc.ABC):
     def _set_timeouts(self) -> None:
         """Set timeouts depending on the current day/night/sleep state."""
         if self._get_sleeping_activ():
-            self._timeout_on = self._config.parameter.on.sleeping.timeout  # type: ignore[union-attr]  # it is ensured by pydantic model, that on values are always set
+            self._timeout_on = self._config.parameter.on.sleeping.timeout  # ty: ignore[missing-union-attribute]  # it is ensured by pydantic model, that on values are always set
             self._timeout_pre_off = getattr(self._config.parameter.pre_off.sleeping if self._config.parameter.pre_off else 0, "timeout", 0)
             self._timeout_leaving = getattr(self._config.parameter.leaving.sleeping if self._config.parameter.leaving else 0, "timeout", 0)
             self._timeout_pre_sleep = 0
 
         elif self._config.items.day.is_on():
-            self._timeout_on = self._config.parameter.on.day.timeout  # type: ignore[union-attr]  # it is ensured by pydantic model, that on values are always set
+            self._timeout_on = self._config.parameter.on.day.timeout  # ty: ignore[missing-union-attribute]  # it is ensured by pydantic model, that on values are always set
             self._timeout_pre_off = getattr(self._config.parameter.pre_off.day if self._config.parameter.pre_off else 0, "timeout", 0)
             self._timeout_leaving = getattr(self._config.parameter.leaving.day if self._config.parameter.leaving else 0, "timeout", 0)
             self._timeout_pre_sleep = getattr(self._config.parameter.pre_sleep.day if self._config.parameter.pre_sleep else 0, "timeout", 0)
         else:
-            self._timeout_on = self._config.parameter.on.night.timeout  # type: ignore[union-attr]  # it is ensured by pydantic model, that on values are always set
+            self._timeout_on = self._config.parameter.on.night.timeout  # ty: ignore[missing-union-attribute]  # it is ensured by pydantic model, that on values are always set
             self._timeout_pre_off = getattr(self._config.parameter.pre_off.night if self._config.parameter.pre_off else 0, "timeout", 0)
             self._timeout_leaving = getattr(self._config.parameter.leaving.night if self._config.parameter.leaving else 0, "timeout", 0)
             self._timeout_pre_sleep = getattr(self._config.parameter.pre_sleep.night if self._config.parameter.pre_sleep else 0, "timeout", 0)
@@ -250,11 +250,11 @@ class _LightBase(StateMachineRule, abc.ABC):
                 return None
 
             if sleeping_active:
-                brightness_from_config = self._config.parameter.on.sleeping.brightness  # type: ignore[union-attr]  # it is ensured by pydantic model, that on values are always set
+                brightness_from_config = self._config.parameter.on.sleeping.brightness  # ty: ignore[missing-union-attribute]  # it is ensured by pydantic model, that on values are always set
             elif self._config.items.day.is_on():
-                brightness_from_config = self._config.parameter.on.day.brightness  # type: ignore[union-attr]  # it is ensured by pydantic model, that on values are always set
+                brightness_from_config = self._config.parameter.on.day.brightness  # ty: ignore[missing-union-attribute]  # it is ensured by pydantic model, that on values are always set
             else:
-                brightness_from_config = self._config.parameter.on.night.brightness  # type: ignore[union-attr]  # it is ensured by pydantic model, that on values are always set
+                brightness_from_config = self._config.parameter.on.night.brightness  # ty: ignore[missing-union-attribute]  # it is ensured by pydantic model, that on values are always set
 
             if brightness_from_config is True and self._state_observer.last_manual_event.value == "ON":
                 return None
@@ -318,7 +318,7 @@ class _LightBase(StateMachineRule, abc.ABC):
         self._instance_logger.debug("Hand 'ON' detected")
         self.trigger("hand_on")
 
-    def _cb_hand_off(self, _: ItemStateChangedEvent | ItemCommandEvent | ItemStateUpdatedEvent) -> None:
+    def _cb_hand_off(self, _: ItemStateChangedEvent | ItemCommandEvent | ItemStateUpdatedEvent, /) -> None:
         """Callback, which is triggered by the state observer if a manual OFF command was detected."""
         self._instance_logger.debug("Hand 'OFF' detected")
         self.trigger("hand_off")
@@ -561,8 +561,8 @@ class _LightExtendedMixin(_LightBase):
 
     def _add_additional_states(self) -> None:
         """Add additional states for door and motion."""
-        self.state_machine.add_state("auto_door", timeout=999, on_timeout="door_timeout")  # type: ignore[arg-type]
-        self.state_machine.add_state("auto_motion", timeout=999, on_timeout="motion_timeout")  # type:ignore[arg-type]
+        self.state_machine.add_state("auto_door", timeout=999, on_timeout="door_timeout")  # ty: ignore[invalid-argument-type]
+        self.state_machine.add_state("auto_motion", timeout=999, on_timeout="motion_timeout")  # ty: ignore[invalid-argument-type]
 
     def _add_additional_transitions(self) -> None:
         """Add additional transitions for door and motion."""

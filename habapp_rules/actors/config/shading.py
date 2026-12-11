@@ -53,7 +53,7 @@ class ShadingParameter(ParameterBase):
     pos_auto_open: ShadingPosition = pydantic.Field(default=ShadingPosition(0, 0), description="position for auto open")
     pos_wind_alarm: ShadingPosition | None = pydantic.Field(default=ShadingPosition(0, 0), description="position for wind alarm")
     pos_sleeping_night: ShadingPosition | None = pydantic.Field(default=ShadingPosition(100, 100), description="position for sleeping at night")
-    pos_sleeping_day: ShadingPosition = pydantic.Field(default=None, description="position for sleeping at day. If not given, the same as pos_sleeping_night is used")  # type:ignore[assignment]  # will be set by pydantic validator
+    pos_sleeping_day: ShadingPosition = pydantic.Field(default=None, description="position for sleeping at day. If not given, the same as pos_sleeping_night is used")  # ty: ignore[invalid-assignment]  # will be set by pydantic validator
     pos_sun_protection: ShadingPosition | None = pydantic.Field(default=ShadingPosition(100, None), description="position for sun protection")
     pos_night_close_summer: ShadingPosition | None = pydantic.Field(default=None, description="position for night close during summer")
     pos_night_close_winter: ShadingPosition | None = pydantic.Field(default=ShadingPosition(100, 100), description="position for night close during winter")

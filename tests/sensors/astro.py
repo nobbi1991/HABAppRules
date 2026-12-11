@@ -38,7 +38,7 @@ class TestSetDay(TestCaseBase):
         with unittest.mock.patch("HABApp.rule.scheduler.job_builder.HABAppJobBuilder.soon") as run_soon_mock:
             rule = SetDay(config)
 
-        run_soon_mock.assert_called_once_with(rule._set_night, None)
+        run_soon_mock.assert_called_once_with(rule._set_night)
         self.assertEqual(0, rule._elevation_threshold)
 
         # custom threshold
@@ -46,7 +46,7 @@ class TestSetDay(TestCaseBase):
         with unittest.mock.patch("HABApp.rule.scheduler.job_builder.HABAppJobBuilder.soon") as run_soon_mock:
             rule = SetDay(config)
 
-        run_soon_mock.assert_called_once_with(rule._set_night, None)
+        run_soon_mock.assert_called_once_with(rule._set_night)
         self.assertEqual(-2, rule._elevation_threshold)
 
     def test_init_with_elevation(self) -> None:
@@ -102,7 +102,7 @@ class TestSetNight(TestCaseBase):
         with unittest.mock.patch("HABApp.rule.scheduler.job_builder.HABAppJobBuilder.soon") as run_soon_mock:
             rule = SetNight(config)
 
-        run_soon_mock.assert_called_once_with(rule._set_night, None)
+        run_soon_mock.assert_called_once_with(rule._set_night)
         self.assertEqual(-8, rule._elevation_threshold)
 
         # custom threshold
@@ -110,7 +110,7 @@ class TestSetNight(TestCaseBase):
         with unittest.mock.patch("HABApp.rule.scheduler.job_builder.HABAppJobBuilder.soon") as run_soon_mock:
             rule = SetNight(config)
 
-        run_soon_mock.assert_called_once_with(rule._set_night, None)
+        run_soon_mock.assert_called_once_with(rule._set_night)
         self.assertEqual(-10, rule._elevation_threshold)
 
     def test_init_with_elevation(self) -> None:

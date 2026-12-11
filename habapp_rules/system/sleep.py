@@ -225,8 +225,8 @@ class LinkSleep(RuleBase):
         config.items.sleep_master.listen_event(self._cb_master, ItemStateChangedEventFilter())
 
         if config.items.link_active_feedback is not None:
-            self.run.at(self.run.trigger.time(config.parameter.link_time_start), self._set_link_active_feedback, target_state="ON")
-            self.run.at(self.run.trigger.time(config.parameter.link_time_end), self._set_link_active_feedback, target_state="OFF")
+            self.run.at(self.run.trigger.time(config.parameter.link_time_start), self._set_link_active_feedback, target_state="ON")  # ty: ignore[invalid-argument-type]
+            self.run.at(self.run.trigger.time(config.parameter.link_time_end), self._set_link_active_feedback, target_state="OFF")  # ty: ignore[invalid-argument-type]
             self.run.soon(self._set_link_active_feedback, target_state=self._check_time_in_window)
 
         self._log_init_done()
@@ -263,4 +263,4 @@ class LinkSleep(RuleBase):
         Args:
             target_state: Target state which should be set ["ON" / "OFF"]
         """
-        self._config.items.link_active_feedback.oh_send_command(target_state)  # type: ignore[union-attr]  # _set_link_active_feedback is only called if item is set
+        self._config.items.link_active_feedback.oh_send_command(target_state)  # ty: ignore[missing-union-attribute]  # _set_link_active_feedback is only called if item is set

@@ -1,3 +1,9 @@
+# Version 12.0.2 - dd.12.2026
+
+## Project related
+
+- replaced mypy with [ty](https://docs.astral.sh/ty/) as type checker
+
 # Version 12.0.1 - 28.11.2026
 
 ## Bugfix

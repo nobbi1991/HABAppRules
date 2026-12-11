@@ -30,8 +30,8 @@ dev = [
     "prek>=0.1.0",
     "coverage>=7.17.5",
     "requests>=2.34.2",
-    "mypy>=2.4.1",
     "types-python-dateutil>=2.9.0.20261122",
+    "ty>=1.2.0",
 ]
 
 
@@ -146,5 +146,12 @@ split-on-trailing-comma = true
 [tool.ruff.lint.pydocstyle]
 convention = "google"
 
-[tool.mypy]
-plugins = ['pydantic.mypy']
+[tool.ty.terminal]
+error-on-warning = true
+
+[[tool.ty.overrides]]
+# the config classes narrow the optional `items` / `parameter` fields of `ConfigBase`, which is intended
+include = ["habapp_rules/**/config/*.py"]
+
+[tool.ty.overrides.rules]
+incompatible-mutable-override = "ignore"

@@ -46,7 +46,7 @@ class _BinaryLogicBase(RuleBase):
         self._log_init_done(f"Output item = '{self._config.items.output.name}' | Input items = {input_names}")
 
     @abc.abstractmethod
-    def _cb_input_event(self, event: ItemStateUpdatedEvent | None) -> None:
+    def _cb_input_event(self, event: ItemStateUpdatedEvent | None, /) -> None:
         """Callback, which is called if one of the input items had a state event.
 
         Args:
