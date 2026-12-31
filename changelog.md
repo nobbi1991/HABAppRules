@@ -1,3 +1,15 @@
+# Version 12.1.0 - dd.12.2026
+
+## Features
+
+- `EnergySaveSwitch` (`habapp_rules.actors.energy_save_switch`): added opt-in function to keep the power on for a machine with a preselected start (e.g. washing machine). If `max_wait_for_run_time` is set and a programming peak, but no real run was detected, the rule changes to the new state `Auto_WaitForRun` instead of switching off when the ON conditions end. The detection can be tuned with `run_threshold` and `min_run_time`. Known limitations: the power also stays on if a person switches off the external request (turn the switch item OFF directly to cut it), and if the ON conditions are met while the rule is restarted, the information that a programmed machine is waiting is lost
+- `EnergySaveSwitch`: `Auto_WaitForRun` is restored from the state item after a restart of HABApp or a reload of the rule file. The timeout and `max_on_time` start again with the full time. The accumulated run time is not restored: if the machine runs while HABApp is stopped, the power may stay on until the timeout
+
+## Bugfix
+
+- `EnergySaveSwitch`: a running or programmed machine keeps its power when `hand_timeout` ends or the manual mode is switched off. If the ON conditions are not met, the rule now changes to `Auto_WaitForRun` (programmed machine) or `Auto_WaitCurrent` (current above `current_threshold`) instead of always switching off. If `max_on_time` was reached in `Manual`, it starts again with the full time when the manual mode is switched off
+- `CurrentSwitch` (`habapp_rules.sensors.current_switch`): the switch now goes OFF `extended_time` seconds after the current fell below the threshold. Previously, every change of the current below the threshold started the time again, so a fluctuating standby current could keep the switch ON much longer than configured. **Behaviour change:** machines with long quiet phases may now be reported as finished earlier and may need a larger `extended_time`
+
 # Version 12.0.2 - dd.12.2026
 
 ## Project related

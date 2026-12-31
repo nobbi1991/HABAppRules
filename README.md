@@ -94,7 +94,7 @@ MonthlyReport(
 | `Ventilation` | Multi-stage ventilation with hand/external requests and long-absence reduction |
 | `Heating` | KNX heating with configurable offset; `HeatingActive` sets a flag when any actor is active |
 | `Irrigation` | Garden watering with schedule, repetitions, and brake times |
-| `EnergySaveSwitch` | Smart switch with presence/sleep conditions, current-based waiting, and max-on timeout |
+| `EnergySaveSwitch` | Smart switch with presence/sleep conditions, current-based waiting, optional waiting for a preselected start (e.g. washing machine), and max-on timeout |
 
 ### sensors
 
