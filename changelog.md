@@ -1,3 +1,9 @@
+# Version 12.1.0 - dd.12.2026
+
+## Features
+
+- `EnergySaveSwitch` (`habapp_rules.actors.energy_save_switch`): added opt-in function to keep the power on for a machine with a preselected start (e.g. washing machine). If `max_wait_for_run_time` is set and a programming peak, but no real run was detected, the rule changes to the new state `Auto_WaitForRun` instead of switching off when the ON conditions end. The detection can be tuned with `run_threshold` and `min_run_time`. Known limitations: the power also stays on if a person switches off the external request (turn the switch item OFF directly to cut it), and the detection is lost if the rule is restarted
+
 # Version 12.0.2 - dd.12.2026
 
 ## Project related

@@ -8,6 +8,7 @@ from HABApp.openhab.items import NumberItem, StringItem, SwitchItem
 
 from habapp_rules.actors.config.energy_save_switch import EnergySaveSwitchConfig, EnergySaveSwitchItems, EnergySaveSwitchParameter
 from habapp_rules.actors.energy_save_switch import EnergySaveSwitch
+from habapp_rules.core.exceptions import HabAppRulesConfigurationError
 from habapp_rules.system import PresenceState, SleepState
 from tests.helper.graph_machines import create_state_graphs
 from tests.helper.oh_item import add_mock_item, assert_item_value, item_state_change_event, send_command, set_item_state
@@ -34,6 +35,11 @@ class TestEnergySaveSwitch(TestCaseBaseStateMachine):
         add_mock_item(StringItem, "Unittest_Current_State")
         add_mock_item(SwitchItem, "Unittest_Current_Manual")
         add_mock_item(NumberItem, "Unittest_Current")
+
+        add_mock_item(SwitchItem, "Unittest_Run_Switch")
+        add_mock_item(StringItem, "Unittest_Run_State")
+        add_mock_item(SwitchItem, "Unittest_Run_Request")
+        add_mock_item(NumberItem, "Unittest_Run_Current")
 
         add_mock_item(StringItem, "Unittest_Presence_state")
         add_mock_item(StringItem, "Unittest_Sleep_state")
@@ -352,3 +358,287 @@ class TestEnergySaveSwitch(TestCaseBaseStateMachine):
         item_state_change_event("Unittest_Current", 0.09)
         assert_item_value("Unittest_Current_State", "Auto_WaitCurrentExtended")
         assert_item_value("Unittest_Current_Switch", "ON")
+
+    def _create_wait_for_run_rule(self, *, switch: str = "OFF", current: float | None = None, **parameter: float | None) -> EnergySaveSwitch:
+        """Create a rule with enabled wait for run function. The time can be set with self._time_mock.monotonic.return_value.
+
+        Args:
+            switch: initial state of the switch item
+            current: initial value of the current item
+            parameter: parameters which should be added / overwritten
+
+        Returns:
+            rule instance
+        """
+        time_patcher = unittest.mock.patch("habapp_rules.actors.energy_save_switch.time")
+        self.addCleanup(time_patcher.stop)
+        self._time_mock = time_patcher.start()
+        self._time_mock.monotonic.return_value = 1000.0
+
+        set_item_state("Unittest_Run_Switch", switch)
+        set_item_state("Unittest_Run_Request", "OFF")
+        set_item_state("Unittest_Run_Current", current)
+
+        rule = EnergySaveSwitch(
+            EnergySaveSwitchConfig(
+                items=EnergySaveSwitchItems(switch="Unittest_Run_Switch", state="Unittest_Run_State", external_request="Unittest_Run_Request", current="Unittest_Run_Current"),
+                parameter=EnergySaveSwitchParameter(**({"current_threshold": 0.082, "max_wait_for_run_time": 36000} | parameter)),
+            )
+        )
+        if rule._run_countdown is not None:
+            # the scheduler can not be accessed from the simulated timer thread of call_timeout
+            rule._run_countdown = unittest.mock.MagicMock()
+        return rule
+
+    def _set_current(self, current: float | None, elapsed: float = 0) -> None:
+        """Change the current after some time.
+
+        Args:
+            current: new current
+            elapsed: time in seconds which elapsed since the last change
+        """
+        self._time_mock.monotonic.return_value += elapsed
+        item_state_change_event("Unittest_Run_Current", current)
+
+    def _go_to_wait_for_run(self) -> None:
+        """Bring the rule to Auto_WaitForRun by a programming peak of 3 seconds."""
+        item_state_change_event("Unittest_Run_Request", "ON")
+        self._set_current(0.382)
+        self._set_current(0.079, elapsed=3)
+        item_state_change_event("Unittest_Run_Request", "OFF")
+        self._assert_run_rule("Auto_WaitForRun", "ON")
+
+    def _assert_run_rule(self, state: str, switch: str) -> None:
+        """Assert state and switch of the wait for run rule.
+
+        Args:
+            state: expected state
+            switch: expected switch value
+        """
+        assert_item_value("Unittest_Run_State", state)
+        assert_item_value("Unittest_Run_Switch", switch)
+
+    def test_wait_for_run_config(self) -> None:
+        """Test config validation of max_wait_for_run_time."""
+        items = {"switch": "Unittest_Min_Switch", "state": "Unittest_Min_State"}
+        parameter = EnergySaveSwitchParameter(max_wait_for_run_time=100)
+
+        with self.assertRaises(HabAppRulesConfigurationError):
+            EnergySaveSwitchConfig(items=EnergySaveSwitchItems(**items), parameter=parameter)
+        EnergySaveSwitchConfig(items=EnergySaveSwitchItems(**items, current="Unittest_Current"), parameter=parameter)
+
+        for name in ("max_wait_for_run_time", "run_threshold", "min_run_time"):
+            with self.subTest(name=name), self.assertRaises(HabAppRulesConfigurationError):
+                EnergySaveSwitchParameter(**{name: 0})
+
+    def test_wait_for_run_recording(self) -> None:
+        """Test recorded programming of a washing machine."""
+        TestCase = collections.namedtuple("TestCase", "max_wait_for_run_time, expected_state, expected_switch")
+
+        for test_case in (TestCase(36000, "Auto_WaitForRun", "ON"), TestCase(None, "Auto_Off", "OFF")):
+            with self.subTest(test_case=test_case):
+                rule = self._create_wait_for_run_rule(max_wait_for_run_time=test_case.max_wait_for_run_time)
+                self.assertEqual(test_case.max_wait_for_run_time or 0, rule.state_machine.get_state("Auto_WaitForRun").timeout)
+
+                item_state_change_event("Unittest_Run_Request", "ON")
+                self._set_current(0.080, elapsed=3)
+                self._set_current(0.085, elapsed=18)
+                self._set_current(0.382, elapsed=17)
+                self._set_current(0.086, elapsed=3)
+                self._set_current(0.079, elapsed=302)
+                self._assert_run_rule("Auto_On", "ON")
+
+                self._time_mock.monotonic.return_value += 600
+                item_state_change_event("Unittest_Run_Request", "OFF")
+                self._assert_run_rule(test_case.expected_state, test_case.expected_switch)
+                self.unload_rule(rule._switch_observer)
+                self.unload_rule(rule)
+
+    def test_wait_for_run_without_peak(self) -> None:
+        """Test that the switch is switched off if there was no peak."""
+        self._create_wait_for_run_rule()
+        item_state_change_event("Unittest_Run_Request", "ON")
+        self._set_current(0.2)
+        self._set_current(None)
+        self._set_current(0.08)
+        item_state_change_event("Unittest_Run_Request", "OFF")
+        self._assert_run_rule("Auto_Off", "OFF")
+
+    def test_wait_for_run_on_conditions(self) -> None:
+        """Test Auto_WaitForRun to Auto_On and back."""
+        self._create_wait_for_run_rule()
+        self._go_to_wait_for_run()
+        item_state_change_event("Unittest_Run_Request", "ON")
+        self._assert_run_rule("Auto_On", "ON")
+        item_state_change_event("Unittest_Run_Request", "OFF")
+        self._assert_run_rule("Auto_WaitForRun", "ON")
+
+    def test_wait_for_run_full_run(self) -> None:
+        """Test run in several phases, followed by the normal switch off."""
+        rule = self._create_wait_for_run_rule()
+        self._go_to_wait_for_run()
+
+        countdown_mock = rule._run_countdown
+        countdown_mock.reset_mock()
+        self._set_current(8.7, elapsed=5000)
+        countdown_mock.set_countdown.assert_called_once_with(177)
+        countdown_mock.reset.assert_called_once()
+        self._set_current(5, elapsed=50)  # still above the threshold -> the countdown must not be restarted
+        countdown_mock.reset.assert_called_once()
+        countdown_mock.stop.assert_not_called()
+        self._set_current(0.1, elapsed=50)
+        countdown_mock.stop.assert_called_once()
+        self._assert_run_rule("Auto_WaitForRun", "ON")
+
+        self._set_current(1, elapsed=1000)
+        countdown_mock.set_countdown.assert_called_with(77)
+
+        self._time_mock.monotonic.return_value += 77
+        rule._cb_run_countdown()
+        self._assert_run_rule("Auto_WaitCurrent", "ON")
+
+        self._set_current(0.05, elapsed=2000)
+        self._assert_run_rule("Auto_WaitCurrentExtended", "ON")
+        call_timeout(self.transitions_timer_mock)
+        self._assert_run_rule("Auto_Off", "OFF")
+
+    def test_wait_for_run_detected_by_falling_current(self) -> None:
+        """Test run which is detected by the change event at the end of a phase."""
+        TestCase = collections.namedtuple("TestCase", "current, expected_state")
+
+        for test_case in (TestCase(0.1, "Auto_WaitCurrent"), TestCase(0.05, "Auto_WaitCurrentExtended")):
+            with self.subTest(test_case=test_case):
+                rule = self._create_wait_for_run_rule()
+                self._go_to_wait_for_run()
+                self._set_current(1)
+                self._set_current(test_case.current, elapsed=177)
+                self._assert_run_rule(test_case.expected_state, "ON")
+                self.unload_rule(rule._switch_observer)
+                self.unload_rule(rule)
+
+    def test_wait_for_run_detected_below_current_threshold(self) -> None:
+        """Test that the extended wait starts without a further change event of the current."""
+        rule = self._create_wait_for_run_rule(current_threshold=0.5)
+        self._go_to_wait_for_run()
+        self._set_current(0.3)
+        rule._cb_run_countdown()
+        self._assert_run_rule("Auto_WaitCurrentExtended", "ON")
+
+    def test_run_detected_in_auto_on(self) -> None:
+        """Test that a run in Auto_On is remembered."""
+        rule = self._create_wait_for_run_rule()
+        item_state_change_event("Unittest_Run_Request", "ON")
+        self._set_current(2)
+        rule._cb_run_countdown()
+        self._assert_run_rule("Auto_On", "ON")
+        self.assertTrue(rule._run_detected)
+
+        self._set_current(0.05, elapsed=500)
+        self._set_current(0.5, elapsed=500)
+        self._set_current(0.05, elapsed=3)
+        item_state_change_event("Unittest_Run_Request", "OFF")
+        self._assert_run_rule("Auto_Off", "OFF")
+
+    def test_wait_for_run_timeout(self) -> None:
+        """Test timeout of Auto_WaitForRun."""
+        TestCase = collections.namedtuple("TestCase", "current, expected_state, expected_switch")
+
+        for test_case in (TestCase(0.08, "Auto_Off", "OFF"), TestCase(0.1, "Auto_WaitCurrent", "ON")):
+            with self.subTest(test_case=test_case):
+                rule = self._create_wait_for_run_rule()
+                self._go_to_wait_for_run()
+                self._set_current(test_case.current)
+                self.assertEqual(36000, self.transitions_timer_mock.call_args.args[0])
+                call_timeout(self.transitions_timer_mock)
+                self._assert_run_rule(test_case.expected_state, test_case.expected_switch)
+                self.unload_rule(rule._switch_observer)
+                self.unload_rule(rule)
+
+    def test_wait_for_run_max_on_time(self) -> None:
+        """Test that max_on_time wins against waiting for the run."""
+        # max on time is reached in Auto_WaitForRun
+        rule = self._create_wait_for_run_rule(max_on_time=3600)
+        self._go_to_wait_for_run()
+        rule._cb_max_on_countdown()
+        self._assert_run_rule("Auto_Off", "OFF")
+
+        # max on time is reached while external request is ON
+        item_state_change_event("Unittest_Run_Request", "ON")
+        self._set_current(0.382)
+        self._set_current(0.079, elapsed=3)
+        rule._cb_max_on_countdown()
+        self._assert_run_rule("Auto_On", "ON")
+        item_state_change_event("Unittest_Run_Request", "OFF")
+        self._assert_run_rule("Auto_Off", "OFF")
+
+    def test_wait_for_run_switched_off_by_hand(self) -> None:
+        """Test that switching off by hand leads to Auto_Off and resets the detection."""
+        rule = self._create_wait_for_run_rule()
+        self._go_to_wait_for_run()
+        item_state_change_event("Unittest_Run_Switch", "OFF")
+        self._assert_run_rule("Auto_Off", "OFF")
+        self.assertFalse(rule._peak_detected)
+
+        # next request is not blocked and the old peak is forgotten
+        item_state_change_event("Unittest_Run_Request", "ON")
+        self._assert_run_rule("Auto_On", "ON")
+        item_state_change_event("Unittest_Run_Request", "OFF")
+        self._assert_run_rule("Auto_Off", "OFF")
+
+    def test_run_detection_reset(self) -> None:
+        """Test reset of the run detection when the switch goes OFF."""
+        rule = self._create_wait_for_run_rule()
+        item_state_change_event("Unittest_Run_Request", "ON")
+        self._set_current(2)
+        self._set_current(0.05, elapsed=100)
+        self._set_current(2)
+        rule._cb_run_countdown()
+        self.assertTrue(rule._run_detected)
+
+        item_state_change_event("Unittest_Run_Switch", "OFF")
+        self.assertFalse(rule._peak_detected)
+        self.assertFalse(rule._run_detected)
+        self.assertEqual(0, rule._run_time)
+        self.assertIsNone(rule._run_phase_start)
+
+        # late current value and late countdown are ignored while the switch is OFF
+        self._set_current(1)
+        rule._cb_run_countdown()
+        self.assertFalse(rule._peak_detected)
+        self.assertFalse(rule._run_detected)
+
+        # current which is already high when the switch is turned ON
+        item_state_change_event("Unittest_Run_Switch", "ON")
+        self.assertTrue(rule._peak_detected)
+
+        # outdated current from before the switch went OFF is ignored until the next change
+        item_state_change_event("Unittest_Run_Switch", "OFF")
+        item_state_change_event("Unittest_Run_Switch", "ON")
+        self.assertFalse(rule._peak_detected)
+        self._set_current(2)
+        self.assertTrue(rule._peak_detected)
+
+    def test_run_countdown(self) -> None:
+        """Test that the scheduled countdown is started and detects the run."""
+        config = EnergySaveSwitchConfig(
+            items=EnergySaveSwitchItems(switch="Unittest_Current_Switch", state="Unittest_Current_State", current="Unittest_Current"),
+            parameter=EnergySaveSwitchParameter(max_wait_for_run_time=100, min_run_time=42),
+        )
+        rule = EnergySaveSwitch(config)
+        item_state_change_event("Unittest_Current_Switch", "ON")
+        item_state_change_event("Unittest_Current", 2)
+
+        job = rule._run_countdown._job
+        self.assertEqual(42, job._delta.total("seconds"))
+        self.assertIsNotNone(job.next_run)
+        job.executor.execute()
+        self.assertTrue(rule._run_detected)
+
+    def test_run_detection_at_init(self) -> None:
+        """Test that a constant high current is detected if the rule is started during a run."""
+        rule = self._create_wait_for_run_rule(switch="ON", current=2)
+        self._assert_run_rule("Auto_WaitCurrent", "ON")
+        self.assertTrue(rule._peak_detected)
+        rule._cb_run_countdown()
+        self.assertTrue(rule._run_detected)
+        self._assert_run_rule("Auto_WaitCurrent", "ON")

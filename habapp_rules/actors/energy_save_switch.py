@@ -1,6 +1,8 @@
 """Energy save switch rules."""
 
 import logging
+import threading
+import time
 import typing
 
 from HABApp.openhab.events import ItemCommandEvent, ItemStateChangedEvent, ItemStateUpdatedEvent
@@ -31,6 +33,10 @@ class EnergySaveSwitch(StateMachineRule):
 
     # Rule init:
     EnergySaveSwitch(config)
+
+    # Machines with a preselected start (e.g. washing machine):
+    If the parameter max_wait_for_run_time is set, the switch stays ON (state Auto_WaitForRun) when the ON conditions end after a
+    programming peak was measured, but the machine did not run yet. After the run, the switch is switched off as usual.
     """
 
     states: typing.ClassVar = [
@@ -43,6 +49,7 @@ class EnergySaveSwitch(StateMachineRule):
                 {"name": "Init"},
                 {"name": "On"},
                 {"name": "Off"},
+                {"name": "WaitForRun", "timeout": 0, "on_timeout": ["wait_for_run_timeout"]},
                 {"name": "WaitCurrent"},
                 {"name": "WaitCurrentExtended", "timeout": 0, "on_timeout": ["extended_wait_timeout"]},
             ],
@@ -53,18 +60,24 @@ class EnergySaveSwitch(StateMachineRule):
         # manual
         {"trigger": "manual_on", "source": ["Auto", "Hand"], "dest": "Manual"},
         {"trigger": "manual_off", "source": "Manual", "dest": "Auto"},
-        # hand
+        # hand | switching off while waiting for the run is a deliberate power cut, which must not block the next request
+        {"trigger": "hand_detected", "source": "Auto_WaitForRun", "dest": "Auto_Off"},
         {"trigger": "hand_detected", "source": "Auto", "dest": "Hand"},
         {"trigger": "_auto_hand_timeout", "source": "Hand", "dest": "Auto"},
         # sleeping presence conditions
-        {"trigger": "on_conditions_met", "source": ["Auto_Off", "Auto_WaitCurrent", "Auto_WaitCurrentExtended"], "dest": "Auto_On"},
+        {"trigger": "on_conditions_met", "source": ["Auto_Off", "Auto_WaitForRun", "Auto_WaitCurrent", "Auto_WaitCurrentExtended"], "dest": "Auto_On"},
+        {"trigger": "off_conditions_met", "source": "Auto_On", "dest": "Auto_WaitForRun", "conditions": "_waiting_for_run"},
         {"trigger": "off_conditions_met", "source": "Auto_On", "dest": "Auto_Off", "unless": "_current_above_threshold"},
         {"trigger": "off_conditions_met", "source": "Auto_On", "dest": "Auto_WaitCurrent", "conditions": "_current_above_threshold"},
+        # wait for run
+        {"trigger": "run_detected", "source": "Auto_WaitForRun", "dest": "Auto_WaitCurrent"},
+        {"trigger": "wait_for_run_timeout", "source": "Auto_WaitForRun", "dest": "Auto_WaitCurrent", "conditions": "_current_above_threshold"},
+        {"trigger": "wait_for_run_timeout", "source": "Auto_WaitForRun", "dest": "Auto_Off", "unless": "_current_above_threshold"},
         # switch off
         {"trigger": "current_below_threshold", "source": "Auto_WaitCurrent", "dest": "Auto_WaitCurrentExtended"},
         {"trigger": "current_above_threshold", "source": "Auto_WaitCurrentExtended", "dest": "Auto_WaitCurrent"},
         {"trigger": "extended_wait_timeout", "source": "Auto_WaitCurrentExtended", "dest": "Auto_Off"},
-        {"trigger": "max_on_countdown", "source": ["Auto_On", "Auto_WaitCurrent", "Hand"], "dest": "Auto_Off"},
+        {"trigger": "max_on_countdown", "source": ["Auto_On", "Auto_WaitForRun", "Auto_WaitCurrent", "Hand"], "dest": "Auto_Off"},
     ]
 
     def __init__(self, config: EnergySaveSwitchConfig) -> None:
@@ -84,6 +97,16 @@ class EnergySaveSwitch(StateMachineRule):
 
         self._max_on_countdown = self.run.countdown(self._config.parameter.max_on_time, self._cb_max_on_countdown) if self._config.parameter.max_on_time is not None else None  # type:ignore[reportCallIssue]
         self._switch_off_after_external_req = False
+
+        # peak / run detection | callbacks are executed in different threads
+        self._run_detection_lock = threading.Lock()
+        self._peak_detected = False
+        self._run_detected = False
+        self._run_time = 0.0  # accumulated time above run_threshold of all finished phases
+        self._run_phase_start: float | None = None  # start of the current phase above run_threshold
+        self._current_outdated = False  # True if the current was not updated since the switch went OFF
+        self._run_countdown = self.run.countdown(self._config.parameter.min_run_time, self._cb_run_countdown) if self._config.parameter.max_wait_for_run_time is not None else None
+
         self._set_timeouts()
 
         # callbacks
@@ -101,10 +124,12 @@ class EnergySaveSwitch(StateMachineRule):
             self._config.items.current.listen_event(self._cb_current_changed, ItemStateChangedEventFilter())
 
         self._post_init()
+        self._update_run_detection()
 
     def _set_timeouts(self) -> None:
         """Set timeouts."""
         self._set_state_timeout("Hand", self._config.parameter.hand_timeout or 0)
+        self._set_state_timeout("Auto_WaitForRun", self._config.parameter.max_wait_for_run_time or 0)
         self._set_state_timeout("Auto_WaitCurrentExtended", self._config.parameter.extended_wait_for_current_time)
 
     def _get_initial_state(self, default_value: str = "") -> str:  # ruff: ignore[unused-method-argument]
@@ -163,6 +188,63 @@ class EnergySaveSwitch(StateMachineRule):
 
         return self._config.items.current.value > self._config.parameter.current_threshold
 
+    def _waiting_for_run(self) -> bool:
+        """Check if the machine was programmed, but did not run yet.
+
+        Returns:
+            True if a current peak, but no real run was detected since the switch was turned on
+        """
+        return self._peak_detected and not self._run_detected
+
+    def _update_run_detection(self) -> None:
+        """Update peak and run detection with the present switch state and current."""
+        if self._run_countdown is None:
+            return
+
+        with self._run_detection_lock:
+            if self._run_detected:
+                return
+
+            current = self._config.items.current.value if self._config.items.current is not None and not self._current_outdated else None
+            above_threshold = self._config.items.switch.is_on() and current is not None and current > self._config.parameter.run_threshold
+
+            if above_threshold and self._run_phase_start is None:
+                self._peak_detected = True
+                self._run_phase_start = time.monotonic()
+                # the countdown is needed because a constant current does not create change events
+                self._run_countdown.set_countdown(self._config.parameter.min_run_time - self._run_time)
+                self._run_countdown.reset()
+
+            elif not above_threshold and self._run_phase_start is not None:
+                self._run_countdown.stop()
+                self._run_time += time.monotonic() - self._run_phase_start
+                self._run_phase_start = None
+                self._run_detected = self._run_time >= self._config.parameter.min_run_time
+
+            run_detected = self._run_detected
+
+        if run_detected:
+            self._handle_run_detected()
+
+    def _handle_run_detected(self) -> None:
+        """Leave the waiting state after a real run was detected. Must not be called with acquired lock, because it triggers transitions."""
+        if self.trigger("run_detected") and not self._current_above_threshold():
+            # there might be no further change event of the current
+            self.trigger("current_below_threshold")
+
+    def _reset_run_detection(self) -> None:
+        """Reset peak and run detection."""
+        if self._run_countdown is None:
+            return
+
+        with self._run_detection_lock:
+            self._run_countdown.stop()
+            self._peak_detected = False
+            self._run_detected = False
+            self._run_time = 0.0
+            self._run_phase_start = None
+            self._current_outdated = True
+
     def _get_on_off_conditions_met(self) -> bool:
         """Check if on/off conditions are met.
 
@@ -190,6 +272,15 @@ class EnergySaveSwitch(StateMachineRule):
             else:
                 self.trigger("max_on_countdown")
 
+    def _cb_run_countdown(self) -> None:
+        """Callback which is triggered if the accumulated time above run_threshold reached min_run_time."""
+        with self._run_detection_lock:
+            if self._run_phase_start is None or self._run_detected:
+                return
+            self._run_detected = True
+
+        self._handle_run_detected()
+
     def _cb_switch(self, event: ItemStateChangedEvent) -> None:
         """Callback which is triggered if switch changed.
 
@@ -201,6 +292,11 @@ class EnergySaveSwitch(StateMachineRule):
                 self._max_on_countdown.reset()
             else:
                 self._max_on_countdown.stop()
+
+        if event.value == "OFF":
+            self._reset_run_detection()
+        else:
+            self._update_run_detection()
 
     def _cb_hand(self, _: ItemStateChangedEvent | ItemCommandEvent | ItemStateUpdatedEvent) -> None:
         """Callback, which is triggered by the state observer if a manual change was detected."""
@@ -235,6 +331,9 @@ class EnergySaveSwitch(StateMachineRule):
 
     def _cb_current_changed(self, _: ItemStateChangedEvent) -> None:
         """Callback which is triggered if the current value changed."""
+        self._current_outdated = False
+        self._update_run_detection()
+
         if self.state == "Auto_WaitCurrent" and not self._current_above_threshold():
             self.trigger("current_below_threshold")
 
