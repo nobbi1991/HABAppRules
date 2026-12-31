@@ -66,8 +66,8 @@ class CurrentSwitch(RuleBase):
                 self._extended_countdown.stop()
                 send_if_different(self._config.items.switch, "ON")
 
-            elif not current_above_threshold and self._config.items.switch.is_on():
-                # start or reset the countdown
+            elif self._config.items.switch.is_on() and self._extended_countdown.next_run_datetime is None:
+                # only start the countdown if it is not running, so that a fluctuating current does not extend the time
                 self._extended_countdown.reset()
 
         else:

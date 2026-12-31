@@ -17,7 +17,7 @@ class CurrentSwitchParameter(ParameterBase):
     """Parameter for current switch the rules."""
 
     threshold: float = pydantic.Field(default=0.2, description="threshold for switching on")
-    extended_time: float = pydantic.Field(default=0, description="extended time in seconds, if current is below threshold")
+    extended_time: float = pydantic.Field(default=0, description="time in seconds after which the switch is switched off, counted from when the current fell below the threshold")
 
 
 class CurrentSwitchConfig(ConfigBase):

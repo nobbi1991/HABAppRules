@@ -8,6 +8,7 @@
 ## Bugfix
 
 - `EnergySaveSwitch`: a running or programmed machine keeps its power when `hand_timeout` ends or the manual mode is switched off. If the ON conditions are not met, the rule now changes to `Auto_WaitForRun` (programmed machine) or `Auto_WaitCurrent` (current above `current_threshold`) instead of always switching off. If `max_on_time` was reached in `Manual`, it starts again with the full time when the manual mode is switched off
+- `CurrentSwitch` (`habapp_rules.sensors.current_switch`): the switch now goes OFF `extended_time` seconds after the current fell below the threshold. Previously, every change of the current below the threshold started the time again, so a fluctuating standby current could keep the switch ON much longer than configured. **Behaviour change:** machines with long quiet phases may now be reported as finished earlier and may need a larger `extended_time`
 
 # Version 12.0.2 - dd.12.2026
 
