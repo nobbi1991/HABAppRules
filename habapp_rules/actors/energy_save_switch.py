@@ -176,6 +176,11 @@ class EnergySaveSwitch(StateMachineRule):
         """Callback, which is called on enter of init state."""
         if self._get_on_off_conditions_met():
             self.trigger("to_Auto_On")
+        elif self._config.items.switch.is_on() and self._waiting_for_run():
+            self.trigger("to_Auto_WaitForRun")
+        elif self._config.items.switch.is_on() and self._current_above_threshold():
+            # the switch is checked, because the current might be outdated if the switch was turned OFF by hand
+            self.trigger("to_Auto_WaitCurrent")
         else:
             self.trigger("to_Auto_Off")
 
@@ -281,6 +286,14 @@ class EnergySaveSwitch(StateMachineRule):
             else:
                 self.trigger("max_on_countdown")
 
+    def _restart_expired_max_on_countdown(self) -> None:
+        """Start the max on countdown again if it was reached in Manual, where it is ignored. Otherwise the on time would not be limited after leaving Manual."""
+        if self._max_on_countdown is None or self._switch_off_after_external_req or not self._config.items.switch.is_on():
+            return
+
+        if self._max_on_countdown.next_run_datetime is None:
+            self._max_on_countdown.reset()
+
     def _cb_run_countdown(self) -> None:
         """Callback which is triggered if the accumulated time above run_threshold reached min_run_time."""
         with self._run_detection_lock:
@@ -320,6 +333,7 @@ class EnergySaveSwitch(StateMachineRule):
         if event.value == "ON":
             self.trigger("manual_on")
         else:
+            self._restart_expired_max_on_countdown()
             self.trigger("manual_off")
 
     def _cb_presence_state(self, _: ItemStateChangedEvent) -> None:

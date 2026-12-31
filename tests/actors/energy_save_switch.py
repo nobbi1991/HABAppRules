@@ -711,3 +711,176 @@ class TestEnergySaveSwitch(TestCaseBaseStateMachine):
         self._assert_run_rule("Auto_On", "ON")
         item_state_change_event("Unittest_Run_Request", "OFF")
         self._assert_run_rule("Auto_WaitForRun", "ON")
+
+    def _enter_hand_or_manual(self, source_state: str) -> None:
+        """Bring the rule to Hand or Manual, with the switch turned ON by hand.
+
+        Args:
+            source_state: state which should be entered (Hand or Manual)
+        """
+        if source_state == "Manual":
+            item_state_change_event("Unittest_Run_Manual", "ON")
+        item_state_change_event("Unittest_Run_Switch", "ON")
+        self._assert_run_rule(source_state, "ON")
+
+    def _leave_hand_or_manual(self, source_state: str) -> None:
+        """Leave Hand by the timeout or Manual by switching off the manual item.
+
+        Args:
+            source_state: state which should be left (Hand or Manual)
+        """
+        if source_state == "Manual":
+            item_state_change_event("Unittest_Run_Manual", "OFF")
+        else:
+            self.assertEqual(10800, self.transitions_timer_mock.call_args.args[0])
+            call_timeout(self.transitions_timer_mock)
+
+    def test_leave_hand_and_manual(self) -> None:
+        """Test target state when Hand or Manual is left."""
+        TestCase = collections.namedtuple("TestCase", "currents, request, switch, max_wait_for_run_time, expected_state")
+
+        test_cases = [
+            # ON conditions take precedence
+            TestCase(currents=[0.05], request="ON", switch="ON", max_wait_for_run_time=36000, expected_state="Auto_On"),
+            TestCase(currents=[2], request="ON", switch="ON", max_wait_for_run_time=36000, expected_state="Auto_On"),
+            TestCase(currents=[0.382, 0.079], request="ON", switch="ON", max_wait_for_run_time=36000, expected_state="Auto_On"),
+            # programmed machine
+            TestCase(currents=[0.382, 0.079], request="OFF", switch="ON", max_wait_for_run_time=36000, expected_state="Auto_WaitForRun"),
+            TestCase(currents=[0.382, 0.1], request="OFF", switch="ON", max_wait_for_run_time=36000, expected_state="Auto_WaitForRun"),
+            TestCase(currents=[0.382, 0.079], request="OFF", switch="ON", max_wait_for_run_time=None, expected_state="Auto_Off"),
+            # current above threshold
+            TestCase(currents=[0.1], request="OFF", switch="ON", max_wait_for_run_time=36000, expected_state="Auto_WaitCurrent"),
+            TestCase(currents=[2], request="OFF", switch="ON", max_wait_for_run_time=None, expected_state="Auto_WaitCurrent"),
+            # current below threshold or unknown
+            TestCase(currents=[0.079], request="OFF", switch="ON", max_wait_for_run_time=36000, expected_state="Auto_Off"),
+            TestCase(currents=[], request="OFF", switch="ON", max_wait_for_run_time=36000, expected_state="Auto_Off"),
+            # switch was turned OFF, but the current was not updated
+            TestCase(currents=[2], request="OFF", switch="OFF", max_wait_for_run_time=36000, expected_state="Auto_Off"),
+            TestCase(currents=[2], request="OFF", switch="OFF", max_wait_for_run_time=None, expected_state="Auto_Off"),
+        ]
+
+        for source_state in ("Hand", "Manual"):
+            for test_case in test_cases:
+                with self.subTest(source_state=source_state, test_case=test_case):
+                    rule = self._create_wait_for_run_rule(max_wait_for_run_time=test_case.max_wait_for_run_time, hand_timeout=10800)
+                    self._enter_hand_or_manual(source_state)
+                    for current in test_case.currents:
+                        self._set_current(current, elapsed=3)
+                    item_state_change_event("Unittest_Run_Request", test_case.request)
+                    if test_case.switch == "OFF":
+                        item_state_change_event("Unittest_Run_Switch", "OFF")
+                    self._assert_run_rule(source_state, test_case.switch)
+
+                    self._leave_hand_or_manual(source_state)
+                    self._assert_run_rule(test_case.expected_state, "OFF" if test_case.expected_state == "Auto_Off" else "ON")
+                    self.unload_rule(rule._switch_observer)
+                    self.unload_rule(rule)
+
+    def test_leave_hand_and_manual_after_run(self) -> None:
+        """Test that a run in Hand or Manual is remembered, so there is no further waiting for a run."""
+        for source_state in ("Hand", "Manual"):
+            with self.subTest(source_state=source_state):
+                rule = self._create_wait_for_run_rule(hand_timeout=10800)
+                self._enter_hand_or_manual(source_state)
+                self._set_current(2)
+                self.assertTrue(rule._peak_detected)
+                rule._cb_run_countdown()
+                self.assertTrue(rule._run_detected)
+                self._assert_run_rule(source_state, "ON")
+                self._set_current(0.05, elapsed=5000)
+                self._assert_run_rule(source_state, "ON")
+
+                self._leave_hand_or_manual(source_state)
+                self._assert_run_rule("Auto_Off", "OFF")
+                self.unload_rule(rule._switch_observer)
+                self.unload_rule(rule)
+
+    def test_leave_hand_and_manual_until_switch_off(self) -> None:
+        """Test that the normal switch off follows after Hand or Manual was left with a running or programmed machine."""
+        TestCase = collections.namedtuple("TestCase", "source_state, currents, expected_state")
+
+        for test_case in (
+            TestCase("Hand", [2], "Auto_WaitCurrent"),
+            TestCase("Manual", [2], "Auto_WaitCurrent"),
+            TestCase("Hand", [0.382, 0.079], "Auto_WaitForRun"),
+            TestCase("Manual", [0.382, 0.079], "Auto_WaitForRun"),
+        ):
+            with self.subTest(test_case=test_case):
+                rule = self._create_wait_for_run_rule(hand_timeout=10800)
+                self._enter_hand_or_manual(test_case.source_state)
+                for current in test_case.currents:
+                    self._set_current(current, elapsed=3)
+                if test_case.expected_state == "Auto_WaitCurrent":
+                    rule._cb_run_countdown()
+                self._leave_hand_or_manual(test_case.source_state)
+                self._assert_run_rule(test_case.expected_state, "ON")
+
+                if test_case.expected_state == "Auto_WaitForRun":
+                    self.assertEqual(36000, self.transitions_timer_mock.call_args.args[0])
+                    self._set_current(2, elapsed=5000)
+                self._set_current(0.05, elapsed=5000)
+                self._assert_run_rule("Auto_WaitCurrentExtended", "ON")
+                call_timeout(self.transitions_timer_mock)
+                self._assert_run_rule("Auto_Off", "OFF")
+                self.unload_rule(rule._switch_observer)
+                self.unload_rule(rule)
+
+    def test_leave_hand_and_manual_without_current(self) -> None:
+        """Test that the behaviour without current item only depends on the ON conditions."""
+        # the scheduler can not be accessed from the simulated timer thread of call_timeout
+        self._rule_max_without_current._max_on_countdown = unittest.mock.MagicMock()
+
+        for source_state in ("Hand", "Manual"):
+            for request, expected_state, expected_switch in (("OFF", "Auto_Off", "OFF"), ("ON", "Auto_On", "ON")):
+                with self.subTest(source_state=source_state, request=request):
+                    item_state_change_event("Unittest_External_Request", "OFF")
+                    self._rule_max_without_current.to_Auto_Off()
+                    if source_state == "Manual":
+                        item_state_change_event("Unittest_Max_Manual", "ON")
+                    item_state_change_event("Unittest_Max_Switch", "ON")
+                    assert_item_value("Unittest_Max_State", source_state)
+                    item_state_change_event("Unittest_External_Request", request)
+
+                    if source_state == "Manual":
+                        item_state_change_event("Unittest_Max_Manual", "OFF")
+                    else:
+                        call_timeout(self.transitions_timer_mock)
+                    assert_item_value("Unittest_Max_State", expected_state)
+                    assert_item_value("Unittest_Max_Switch", expected_switch)
+
+    def test_leave_manual_restarts_expired_max_on_time(self) -> None:
+        """Test that max_on_time is started again when Manual is left, if it was reached in Manual."""
+        TestCase = collections.namedtuple("TestCase", "expired, switch, request, expected_restart, expected_state")
+
+        for test_case in (
+            TestCase(expired=True, switch="ON", request="OFF", expected_restart=True, expected_state="Auto_WaitCurrent"),
+            TestCase(expired=False, switch="ON", request="OFF", expected_restart=False, expected_state="Auto_WaitCurrent"),
+            TestCase(expired=True, switch="OFF", request="OFF", expected_restart=False, expected_state="Auto_Off"),
+            # the switch is switched off when the external request ends
+            TestCase(expired=True, switch="ON", request="ON", expected_restart=False, expected_state="Auto_On"),
+        ):
+            with self.subTest(test_case=test_case):
+                rule = self._create_wait_for_run_rule(max_on_time=3600)
+                self._enter_hand_or_manual("Manual")
+                self._set_current(0.1)
+                item_state_change_event("Unittest_Run_Request", test_case.request)
+                if test_case.expired:
+                    rule._max_on_countdown._job.execute()
+                    self._assert_run_rule("Manual", "ON")
+                if test_case.switch == "OFF":
+                    item_state_change_event("Unittest_Run_Switch", "OFF")
+
+                previous_run = rule._max_on_countdown.next_run_datetime
+                self.assertEqual(test_case.expired or test_case.switch == "OFF", previous_run is None)
+                item_state_change_event("Unittest_Run_Manual", "OFF")
+                if test_case.expected_restart:
+                    self.assertIsNotNone(rule._max_on_countdown.next_run_datetime)
+                else:
+                    self.assertEqual(previous_run, rule._max_on_countdown.next_run_datetime)
+                self._assert_run_rule(test_case.expected_state, "OFF" if test_case.expected_state == "Auto_Off" else "ON")
+
+                if test_case.expected_restart:
+                    rule._cb_max_on_countdown()
+                    self._assert_run_rule("Auto_Off", "OFF")
+                self.unload_rule(rule._switch_observer)
+                self.unload_rule(rule)
