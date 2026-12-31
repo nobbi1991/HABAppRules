@@ -38,6 +38,7 @@ class TestEnergySaveSwitch(TestCaseBaseStateMachine):
 
         add_mock_item(SwitchItem, "Unittest_Run_Switch")
         add_mock_item(StringItem, "Unittest_Run_State")
+        add_mock_item(SwitchItem, "Unittest_Run_Manual")
         add_mock_item(SwitchItem, "Unittest_Run_Request")
         add_mock_item(NumberItem, "Unittest_Run_Current")
 
@@ -359,12 +360,15 @@ class TestEnergySaveSwitch(TestCaseBaseStateMachine):
         assert_item_value("Unittest_Current_State", "Auto_WaitCurrentExtended")
         assert_item_value("Unittest_Current_Switch", "ON")
 
-    def _create_wait_for_run_rule(self, *, switch: str = "OFF", current: float | None = None, **parameter: float | None) -> EnergySaveSwitch:
+    def _create_wait_for_run_rule(self, *, switch: str = "OFF", current: float | None = None, state: str | None = None, request: str = "OFF", manual: str = "OFF", **parameter: float | None) -> EnergySaveSwitch:
         """Create a rule with enabled wait for run function. The time can be set with self._time_mock.monotonic.return_value.
 
         Args:
             switch: initial state of the switch item
             current: initial value of the current item
+            state: initial value of the state item
+            request: initial state of the external request item
+            manual: initial state of the manual item
             parameter: parameters which should be added / overwritten
 
         Returns:
@@ -376,12 +380,14 @@ class TestEnergySaveSwitch(TestCaseBaseStateMachine):
         self._time_mock.monotonic.return_value = 1000.0
 
         set_item_state("Unittest_Run_Switch", switch)
-        set_item_state("Unittest_Run_Request", "OFF")
+        set_item_state("Unittest_Run_State", state)
+        set_item_state("Unittest_Run_Request", request)
+        set_item_state("Unittest_Run_Manual", manual)
         set_item_state("Unittest_Run_Current", current)
 
         rule = EnergySaveSwitch(
             EnergySaveSwitchConfig(
-                items=EnergySaveSwitchItems(switch="Unittest_Run_Switch", state="Unittest_Run_State", external_request="Unittest_Run_Request", current="Unittest_Run_Current"),
+                items=EnergySaveSwitchItems(switch="Unittest_Run_Switch", state="Unittest_Run_State", manual="Unittest_Run_Manual", external_request="Unittest_Run_Request", current="Unittest_Run_Current"),
                 parameter=EnergySaveSwitchParameter(**({"current_threshold": 0.082, "max_wait_for_run_time": 36000} | parameter)),
             )
         )
@@ -642,3 +648,66 @@ class TestEnergySaveSwitch(TestCaseBaseStateMachine):
         rule._cb_run_countdown()
         self.assertTrue(rule._run_detected)
         self._assert_run_rule("Auto_WaitCurrent", "ON")
+
+    def test_wait_for_run_restore_initial_state(self) -> None:
+        """Test initial state if the rule is started while the state item contains Auto_WaitForRun."""
+        TestCase = collections.namedtuple("TestCase", "switch, request, manual, current, max_wait_for_run_time, expected_state")
+
+        test_cases = [
+            # restored
+            TestCase(switch="ON", request="OFF", manual="OFF", current=0.079, max_wait_for_run_time=36000, expected_state="Auto_WaitForRun"),
+            TestCase(switch="ON", request="OFF", manual="OFF", current=None, max_wait_for_run_time=36000, expected_state="Auto_WaitForRun"),
+            TestCase(switch="ON", request="OFF", manual="OFF", current=2, max_wait_for_run_time=36000, expected_state="Auto_WaitForRun"),
+            # manual and ON conditions take precedence
+            TestCase(switch="ON", request="OFF", manual="ON", current=0.079, max_wait_for_run_time=36000, expected_state="Manual"),
+            TestCase(switch="ON", request="ON", manual="OFF", current=0.079, max_wait_for_run_time=36000, expected_state="Auto_On"),
+            # switch is OFF
+            TestCase(switch="OFF", request="OFF", manual="OFF", current=0.079, max_wait_for_run_time=36000, expected_state="Auto_Off"),
+            TestCase(switch=None, request="OFF", manual="OFF", current=0.079, max_wait_for_run_time=36000, expected_state="Auto_Off"),
+            # function is disabled
+            TestCase(switch="ON", request="OFF", manual="OFF", current=0.079, max_wait_for_run_time=None, expected_state="Auto_Off"),
+            TestCase(switch="ON", request="OFF", manual="OFF", current=2, max_wait_for_run_time=None, expected_state="Auto_WaitCurrent"),
+        ]
+
+        for test_case in test_cases:
+            with self.subTest(test_case=test_case):
+                rule = self._create_wait_for_run_rule(switch=test_case.switch, current=test_case.current, state="Auto_WaitForRun", request=test_case.request, manual=test_case.manual, max_wait_for_run_time=test_case.max_wait_for_run_time)
+                self.assertEqual(test_case.expected_state, rule.state)
+                self._assert_run_rule(test_case.expected_state, "OFF" if test_case.expected_state == "Auto_Off" else "ON")
+                self.unload_rule(rule._switch_observer)
+                self.unload_rule(rule)
+
+    def test_wait_for_run_restore_timeout(self) -> None:
+        """Test that the timeout is started with the full time after a restore."""
+        self.transitions_timer_mock.reset_mock()
+        self._create_wait_for_run_rule(switch="ON", current=0.079, state="Auto_WaitForRun")
+        self.transitions_timer_mock.assert_called_once()
+        self.assertEqual(36000, self.transitions_timer_mock.call_args.args[0])
+        self.transitions_timer_mock.return_value.start.assert_called_once()
+
+        call_timeout(self.transitions_timer_mock)
+        self._assert_run_rule("Auto_Off", "OFF")
+
+    def test_wait_for_run_restore_max_on_time(self) -> None:
+        """Test that max_on_time is also active after a restore."""
+        rule = self._create_wait_for_run_rule(switch="ON", current=0.079, state="Auto_WaitForRun", max_on_time=3600)
+        self.assertIsNotNone(rule._max_on_countdown.next_run_datetime)
+        rule._cb_max_on_countdown()
+        self._assert_run_rule("Auto_Off", "OFF")
+
+    def test_wait_for_run_restore_run(self) -> None:
+        """Test that a run after a restore leads to the normal switch off."""
+        self._create_wait_for_run_rule(switch="ON", current=0.079, state="Auto_WaitForRun")
+        self._set_current(2, elapsed=5000)
+        self._set_current(0.05, elapsed=180)
+        self._assert_run_rule("Auto_WaitCurrentExtended", "ON")
+        call_timeout(self.transitions_timer_mock)
+        self._assert_run_rule("Auto_Off", "OFF")
+
+    def test_wait_for_run_restore_on_and_off_conditions(self) -> None:
+        """Test that a restored rule still waits for the run after the ON conditions were met temporarily."""
+        self._create_wait_for_run_rule(switch="ON", current=0.079, state="Auto_WaitForRun")
+        item_state_change_event("Unittest_Run_Request", "ON")
+        self._assert_run_rule("Auto_On", "ON")
+        item_state_change_event("Unittest_Run_Request", "OFF")
+        self._assert_run_rule("Auto_WaitForRun", "ON")

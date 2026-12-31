@@ -2,7 +2,8 @@
 
 ## Features
 
-- `EnergySaveSwitch` (`habapp_rules.actors.energy_save_switch`): added opt-in function to keep the power on for a machine with a preselected start (e.g. washing machine). If `max_wait_for_run_time` is set and a programming peak, but no real run was detected, the rule changes to the new state `Auto_WaitForRun` instead of switching off when the ON conditions end. The detection can be tuned with `run_threshold` and `min_run_time`. Known limitations: the power also stays on if a person switches off the external request (turn the switch item OFF directly to cut it), and the detection is lost if the rule is restarted
+- `EnergySaveSwitch` (`habapp_rules.actors.energy_save_switch`): added opt-in function to keep the power on for a machine with a preselected start (e.g. washing machine). If `max_wait_for_run_time` is set and a programming peak, but no real run was detected, the rule changes to the new state `Auto_WaitForRun` instead of switching off when the ON conditions end. The detection can be tuned with `run_threshold` and `min_run_time`. Known limitations: the power also stays on if a person switches off the external request (turn the switch item OFF directly to cut it), and if the ON conditions are met while the rule is restarted, the information that a programmed machine is waiting is lost
+- `EnergySaveSwitch`: `Auto_WaitForRun` is restored from the state item after a restart of HABApp or a reload of the rule file. The timeout and `max_on_time` start again with the full time. The accumulated run time is not restored: if the machine runs while HABApp is stopped, the power may stay on until the timeout
 
 # Version 12.0.2 - dd.12.2026
 

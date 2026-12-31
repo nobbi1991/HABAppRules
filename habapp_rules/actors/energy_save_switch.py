@@ -109,6 +109,14 @@ class EnergySaveSwitch(StateMachineRule):
 
         self._set_timeouts()
 
+        if self.state == "Auto_WaitForRun":
+            # restored after a restart | the state must be entered again, because the timeout is not started for the initial state
+            self._peak_detected = True
+            self.trigger("to_Auto_WaitForRun")
+            if self._max_on_countdown is not None:
+                # the switch is already ON, so there is no change event which starts the countdown
+                self._max_on_countdown.reset()
+
         # callbacks
         self._config.items.switch.listen_event(self._cb_switch, ItemStateChangedEventFilter())
 
@@ -139,14 +147,15 @@ class EnergySaveSwitch(StateMachineRule):
           default_value: default / initial state
 
         Returns:
-          if OpenHAB item has a state it will return it, otherwise return the given default value
-
+          initial state, based on the items and the config
         """
         if self._config.items.manual is not None and self._config.items.manual.is_on():
             return "Manual"
 
         if self._get_on_off_conditions_met():
             return "Auto_On"
+        if self._config.parameter.max_wait_for_run_time is not None and self._config.items.state.value == "Auto_WaitForRun" and self._config.items.switch.is_on():
+            return "Auto_WaitForRun"
         if self._current_above_threshold():
             return "Auto_WaitCurrent"
         return "Auto_Off"
